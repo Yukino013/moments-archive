@@ -70,6 +70,29 @@ export async function saveMoments(items: Moment[]): Promise<void> {
   if (!response.ok) throw new Error('无法保存到本机档案文件')
 }
 
+export const CLOUD_UPLOAD_LIMIT_BYTES = 50_000_000
+
+export function needsVideoCompression(file: File): boolean {
+  return storageMode === 'supabase' && file.type.startsWith('video/') && file.size > CLOUD_UPLOAD_LIMIT_BYTES
+}
+
+export async function prepareFileForCloud(file: File): Promise<File> {
+  if (!needsVideoCompression(file)) return file
+  const form = new FormData()
+  form.append('file', file)
+  let response: Response
+  try { response = await fetch(`${API}/compress-upload`, { method: 'POST', body: form }) }
+  catch { throw new Error('大视频压缩需要本机收藏服务。请在这台电脑打开本机导入页后重试。') }
+  if (!response.ok) {
+    const result = await response.json().catch(() => ({})) as { error?: string }
+    throw new Error(result.error || '视频压缩失败，原文件未上传。')
+  }
+  const compressed = await response.blob()
+  if (compressed.size > CLOUD_UPLOAD_LIMIT_BYTES) throw new Error('压缩后的视频仍超过云端单文件上限，原文件未上传。')
+  const stem = file.name.replace(/\.[^.]+$/, '') || '视频'
+  return new File([compressed], `${stem}-压缩版.mp4`, { type: 'video/mp4' })
+}
+
 export async function saveFile(file: File): Promise<string> {
   if (storageMode === 'supabase') {
     const client = requireCloud()
@@ -129,7 +152,21 @@ export async function migrateLocalArchiveToCloud(): Promise<number> {
     if (!localMedia.ok) { item.fileId = undefined; continue }
     const blob = await localMedia.blob()
     const name = item.fileName || '附件'
-    item.fileId = await saveFile(new File([blob], name, { type: item.fileType || blob.type }))
+    let upload = new File([blob], name, { type: item.fileType || blob.type })
+    if (needsVideoCompression(upload)) {
+      const compressedResponse = await fetch(`${API}/media/${encodeURIComponent(item.fileId)}/compress`, { method: 'POST' })
+      if (!compressedResponse.ok) {
+        const result = await compressedResponse.json().catch(() => ({})) as { error?: string }
+        throw new Error(result.error || '视频压缩失败，原文件未上传。')
+      }
+      const compressed = await compressedResponse.blob()
+      if (compressed.size > CLOUD_UPLOAD_LIMIT_BYTES) throw new Error('压缩后的视频仍超过云端单文件上限，原文件未上传。')
+      const stem = name.replace(/\.[^.]+$/, '') || '视频'
+      upload = new File([compressed], `${stem}-压缩版.mp4`, { type: 'video/mp4' })
+    }
+    item.fileName = upload.name
+    item.fileType = upload.type
+    item.fileId = await saveFile(upload)
   }
   await saveMoments(items)
   return items.length

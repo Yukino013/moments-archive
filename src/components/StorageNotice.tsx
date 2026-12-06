@@ -40,8 +40,8 @@ export default function StorageNotice() {
   }
 
   async function importLocalArchive() {
-    if (!window.confirm('将把本机收藏条目和附件复制到当前云端账号，原本机文件会保留。继续吗？')) return
-    setBusy(true); setError(false); setMessage('正在上传本机收藏和媒体附件…')
+    if (!window.confirm('将把本机收藏复制到当前云端账号。超过 50 MB 的视频会压缩为可播放视频后上传，原视频和本机档案会保留在这台电脑。继续吗？')) return
+    setBusy(true); setError(false); setMessage('正在压缩并上传本机收藏和媒体附件…')
     try {
       const count = await migrateLocalArchiveToCloud()
       setMessage(`已将 ${count} 条本机收藏导入云端，正在重新读取…`)
