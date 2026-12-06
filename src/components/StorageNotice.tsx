@@ -44,7 +44,7 @@ export default function StorageNotice() {
     setBusy(true); setError(false); setMessage('正在压缩并上传本机收藏和媒体附件…')
     try {
       const count = await migrateLocalArchiveToCloud()
-      setMessage(`已将 ${count} 条本机收藏导入云端，正在重新读取…`)
+      setMessage(`合并完成，云端现有 ${count} 条收藏，正在重新读取…`)
       window.setTimeout(() => window.location.reload(), 900)
     } catch (reason) { setError(true); setMessage(reason instanceof Error ? reason.message : '导入本机收藏失败') }
     finally { setBusy(false) }

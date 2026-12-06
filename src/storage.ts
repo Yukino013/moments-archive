@@ -141,12 +141,14 @@ export async function migrateLocalArchiveToCloud(): Promise<number> {
   if (!auth.user) throw new Error('请先登录云端收藏账号。')
   const { data: current, error: lookupError } = await client.from('moments_archives').select('items').eq('user_id', auth.user.id).maybeSingle()
   if (lookupError) throw lookupError
-  if (current?.items?.length) throw new Error('云端账号已有收藏，为避免覆盖，本次没有导入。')
+  const cloudItems = (current?.items || []) as Moment[]
+  const cloudIds = new Set(cloudItems.map(item => item.id))
 
   const response = await fetch(`${API}/moments`)
   if (!response.ok) throw new Error('无法读取本机档案。请在本机启动 npm run dev 后再导入。')
   const items = await response.json() as Moment[]
-  for (const item of items) {
+  const additions = items.filter(item => !cloudIds.has(item.id))
+  for (const item of additions) {
     if (!item.fileId) continue
     const localMedia = await fetch(`${API}/media/${encodeURIComponent(item.fileId)}`)
     if (!localMedia.ok) { item.fileId = undefined; continue }
@@ -168,6 +170,7 @@ export async function migrateLocalArchiveToCloud(): Promise<number> {
     item.fileType = upload.type
     item.fileId = await saveFile(upload)
   }
-  await saveMoments(items)
-  return items.length
+  const merged = [...cloudItems, ...additions]
+  await saveMoments(merged)
+  return merged.length
 }
